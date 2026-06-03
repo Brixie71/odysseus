@@ -138,7 +138,31 @@ _WINDOWS_BASH_FALLBACKS = (
     r"C:\Program Files\Git\bin\bash.exe",
     r"C:\Program Files\Git\usr\bin\bash.exe",
     r"C:\Program Files (x86)\Git\bin\bash.exe",
+    r"C:\Program Files (x86)\Git\usr\bin\bash.exe",
 )
+
+_WINDOWS_BAD_BASH_SUFFIXES = (
+    os.path.normcase(r"\windows\system32\bash.exe"),
+    os.path.normcase(r"\appdata\local\microsoft\windowsapps\bash.exe"),
+)
+
+
+def _is_bad_windows_bash(path: str | None) -> bool:
+    if not path:
+        return False
+    norm = os.path.normcase(os.path.abspath(path))
+    return any(norm.endswith(suffix) for suffix in _WINDOWS_BAD_BASH_SUFFIXES)
+
+
+def windows_to_bash_path(path: str) -> str:
+    """Translate a Windows drive path into the POSIX form Git Bash expects."""
+    if not path:
+        return path
+    if len(path) >= 3 and path[1] == ":" and path[2] in ("\\", "/"):
+        drive = path[0].lower()
+        rest = path[3:].replace("\\", "/")
+        return f"/{drive}/{rest}"
+    return path.replace("\\", "/")
 
 
 def find_bash() -> Optional[str]:
@@ -154,9 +178,11 @@ def find_bash() -> Optional[str]:
         return _BASH_CACHE
     _BASH_PROBED = True
     found = shutil.which("bash")
+    if IS_WINDOWS and _is_bad_windows_bash(found):
+        found = None
     if not found and IS_WINDOWS:
         for cand in _WINDOWS_BASH_FALLBACKS:
-            if os.path.exists(cand):
+            if os.path.exists(cand) and not _is_bad_windows_bash(cand):
                 found = cand
                 break
     _BASH_CACHE = found

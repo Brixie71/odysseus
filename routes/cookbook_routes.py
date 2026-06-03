@@ -36,7 +36,7 @@ from routes.cookbook_helpers import (
     _validate_repo_id, _validate_include, _validate_remote_host, _validate_token,
     _validate_local_dir, _validate_ssh_port, _validate_gpus, _shell_path,
     _ps_squote, _bash_squote, _validate_serve_cmd, _parse_serve_phase,
-    _safe_env_prefix, _local_tooling_path_export,
+    _safe_env_prefix, _local_tooling_path_export, _normalize_local_windows_bash_snippet,
     ModelDownloadRequest, ServeRequest,
 )
 
@@ -403,6 +403,11 @@ def setup_cookbook_routes() -> APIRouter:
         _dl_base = (req.local_dir.rstrip("/") + "/" + _dl_short) if req.local_dir else None
         _dl_shell = _shell_path(_dl_base) if _dl_base else None      # for hf CLI / bash
         _dl_pyarg = (", local_dir=os.path.expanduser(" + repr(_dl_base) + ")") if _dl_base else ""
+        remote = req.remote_host  # None for local
+        is_windows = req.platform == "windows"
+        # LOCAL execution on a native-Windows host never uses tmux (it uses the
+        # detached-process path below), regardless of the UI-supplied platform.
+        local_windows = IS_WINDOWS and not remote
 
         # Build the hf download command. Redirection to suppress the interactive
         # "update available? [Y/n]" prompt is added per-platform further down
@@ -424,7 +429,7 @@ def setup_cookbook_routes() -> APIRouter:
         # When Odysseus runs from a venv (e.g. native macOS install), put its bin
         # on PATH so the tmux shell finds the bundled `hf`/`python3` without an
         # activated venv. Local bash runs only — meaningless over SSH/Windows.
-        if not req.remote_host and req.platform != "windows":
+        if not req.remote_host:
             lines.append(_local_tooling_path_export(sys.executable))
         # Best-effort install hf CLI (always). hf_transfer (Rust parallel downloader)
         # is fast but flaky on large files — it tends to crash near the end at high
@@ -440,11 +445,6 @@ def setup_cookbook_routes() -> APIRouter:
             lines.append("python3 -c 'import hf_transfer' 2>/dev/null && export HF_HUB_ENABLE_HF_TRANSFER=1")
             lines.append("export HF_HUB_DOWNLOAD_MAX_WORKERS=8")
 
-        remote = req.remote_host  # None for local
-        is_windows = req.platform == "windows"
-        # LOCAL execution on a native-Windows host never uses tmux (it uses the
-        # detached-process path below), regardless of the UI-supplied platform.
-        local_windows = IS_WINDOWS and not remote
         logger.info(f"Download request: repo={req.repo_id}, remote={remote}, ssh_port={req.ssh_port}, platform={req.platform}")
 
         if not is_windows and not local_windows and not await _binary_available("tmux", remote, req.ssh_port):
@@ -578,6 +578,8 @@ def setup_cookbook_routes() -> APIRouter:
                 lines.append(_safe_env_prefix(req.env_prefix))
             else:
                 lines.append("deactivate 2>/dev/null; hash -r")
+            if local_windows:
+                lines = [_normalize_local_windows_bash_snippet(line) for line in lines]
             # Show whether the HF token reached this run (masked) — tells a gated
             # "not authorized" failure apart from a missing token.
             lines.append(_HF_TOKEN_STATUS_SNIPPET)
@@ -1052,6 +1054,9 @@ def setup_cookbook_routes() -> APIRouter:
                 runner_lines.append('  echo "ERROR: Diffusion serving requires PyTorch + diffusers. Open Cookbook -> Dependencies and install diffusers on this server, then launch again."')
                 runner_lines.append('  exit 127')
                 runner_lines.append('fi')
+
+            if local_windows:
+                runner_lines = [_normalize_local_windows_bash_snippet(line) for line in runner_lines]
 
             runner_lines.append(req.cmd)
             if local_windows:

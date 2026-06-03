@@ -3,6 +3,7 @@ from fastapi import HTTPException
 
 from routes.cookbook_helpers import (
     _local_tooling_path_export,
+    _normalize_local_windows_bash_snippet,
     _safe_env_prefix,
     _validate_gpus,
     _validate_ssh_port,
@@ -58,3 +59,36 @@ def test_local_tooling_path_export_preserves_spaces_and_expands_path():
     line = _local_tooling_path_export("/Users/John Smith/.venv/bin/python3")
     assert line == 'export PATH="/Users/John Smith/.venv/bin:$PATH"'
     assert line.endswith(':$PATH"')  # $PATH stays expandable in double quotes
+
+
+def test_local_tooling_path_export_translates_windows_drive_for_bash():
+    assert (
+        _local_tooling_path_export(r"D:\Odysseus\venv\Scripts\python.exe")
+        == 'export PATH="/d/Odysseus/venv/Scripts:$PATH"'
+    )
+
+
+def test_normalize_local_windows_bash_snippet_uses_python_module_pip():
+    line = (
+        "command -v hf >/dev/null 2>&1 || "
+        "python3 -m pip install --user --break-system-packages -q -U huggingface_hub 2>/dev/null || "
+        "python3 -m pip install -q -U huggingface_hub 2>/dev/null"
+    )
+    assert _normalize_local_windows_bash_snippet(line) == (
+        "command -v hf >/dev/null 2>&1 || "
+        "python -m pip install --user --break-system-packages -q -U huggingface_hub 2>/dev/null || "
+        "python -m pip install -q -U huggingface_hub 2>/dev/null"
+    )
+
+
+def test_normalize_local_windows_bash_snippet_rewrites_bare_pip_and_python3_checks():
+    line = (
+        "python3 -c 'import hf_transfer' 2>/dev/null || "
+        "pip install --user --break-system-packages -q hf_transfer 2>/dev/null || "
+        "pip install -q hf_transfer 2>/dev/null"
+    )
+    assert _normalize_local_windows_bash_snippet(line) == (
+        "python -c 'import hf_transfer' 2>/dev/null || "
+        "python -m pip install --user --break-system-packages -q hf_transfer 2>/dev/null || "
+        "python -m pip install -q hf_transfer 2>/dev/null"
+    )

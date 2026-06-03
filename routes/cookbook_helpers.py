@@ -8,6 +8,7 @@ import shlex
 
 from fastapi import HTTPException
 from pydantic import BaseModel
+from core.platform_compat import windows_to_bash_path
 
 logger = logging.getLogger(__name__)
 
@@ -112,7 +113,11 @@ def _local_tooling_path_export(executable: str) -> str:
     macOS, where the `pip --user` self-heal also misses (`pip` isn't a command,
     only `pip3`/`python3 -m pip`). Local runs only; meaningless over SSH.
     """
-    bin_dir = os.path.dirname(os.path.abspath(executable))
+    if executable.startswith("/") and not (len(executable) >= 3 and executable[1] == ":" and executable[2] in ("\\", "/")):
+        bin_dir = os.path.dirname(executable)
+    else:
+        bin_dir = os.path.dirname(os.path.abspath(executable))
+    bin_dir = windows_to_bash_path(bin_dir)
     # Escape for a double-quoted context: $PATH must still expand, but spaces
     # and shell metacharacters in the path must be preserved literally.
     esc = (
@@ -122,6 +127,24 @@ def _local_tooling_path_export(executable: str) -> str:
         .replace("`", "\\`")
     )
     return f'export PATH="{esc}:$PATH"'
+
+
+def _normalize_local_windows_bash_snippet(cmd: str) -> str:
+    """Rewrite Cookbook-authored bash snippets to the venv's `python` on Windows.
+
+    Git Bash resolves `python.exe` from the prepended `Scripts` directory, but
+    not necessarily `python3` / `pip`. This normalizes the helper lines we
+    generate for local Windows runners without touching arbitrary user commands.
+    """
+    if not cmd:
+        return cmd
+    sentinel = "__ODYSSEUS_PYTHON_MODULE_PIP_INSTALL__"
+    out = cmd.replace("python3 -m pip install", sentinel)
+    out = out.replace("pip3 install", sentinel)
+    out = out.replace("pip install", sentinel)
+    out = out.replace("python3 -c", "python -c")
+    out = out.replace("python3 ", "python ")
+    return out.replace(sentinel, "python -m pip install")
 
 
 def _ps_squote(v: str) -> str:
