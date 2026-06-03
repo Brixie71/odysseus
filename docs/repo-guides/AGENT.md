@@ -178,4 +178,6 @@ Unsafe assumptions:
 - Prefer `rg --files` for structure discovery.
 - Prefer reading the concrete file over inferring from folder names.
 - Use `tests/` to settle ambiguity.
+- Start with `tests/test_security_regressions.py` and
+  `tests/test_shell_routes.py` when reviewing privileged surfaces.
 - Group findings by subsystem and risk, not alphabetically.

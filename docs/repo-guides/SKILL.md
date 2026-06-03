@@ -82,6 +82,13 @@ This is not an every-file map. It is a system-critical map grouped by folder.
 - Why they matter: they tell you the app is primarily Python/FastAPI with a
   browser frontend, not a Node-first architecture.
 
+`pyproject.toml`
+
+- What it is: a lightweight Python project metadata marker.
+- Why it matters: it confirms the repo is organized as a Python application
+  even though much of the day-to-day runtime behavior is driven by `app.py` and
+  `requirements.txt`.
+
 ### `core/`
 
 `core/auth.py`
@@ -257,6 +264,9 @@ This is not an every-file map. It is a system-critical map grouped by folder.
 
 - Why it matters: tests are the best place to confirm behavior when code
   organization is noisy or transitional.
+- Where to start: `tests/test_security_regressions.py` and
+  `tests/test_shell_routes.py` are strong early reads when the question is
+  "what must not regress?"
 
 `docs/`
 
